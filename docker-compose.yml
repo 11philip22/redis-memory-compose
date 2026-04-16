@@ -1,0 +1,121 @@
+networks:
+  server-network:
+    driver: bridge
+
+services:
+  api:
+    image: redislabs/agent-memory-server:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - OLLAMA_API_BASE=http://ollama:11434
+      - PORT=8000
+      - GENERATION_MODEL=ollama/${OLLAMA_GENERATION_MODEL:-llama3.1}
+      - EMBEDDING_MODEL=ollama/${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      - REDISVL_VECTOR_DIMENSIONS=${OLLAMA_VECTOR_DIMENSIONS:-768}
+      - LONG_TERM_MEMORY=True
+      - ENABLE_TOPIC_EXTRACTION=True
+      - ENABLE_NER=True
+      - DISABLE_AUTH=true # For local development only
+    depends_on:
+      - redis
+      - ollama
+    volumes:
+      - ./agent_memory_server:/app/agent_memory_server
+    networks:
+      - server-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  mcp:
+    image: redislabs/agent-memory-server:latest
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - OLLAMA_API_BASE=http://ollama:11434
+      - PORT=9050
+      - GENERATION_MODEL=ollama/${OLLAMA_GENERATION_MODEL:-llama3.1}
+      - EMBEDDING_MODEL=ollama/${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      - REDISVL_VECTOR_DIMENSIONS=${OLLAMA_VECTOR_DIMENSIONS:-768}
+      - LONG_TERM_MEMORY=True
+      - ENABLE_TOPIC_EXTRACTION=True
+      - ENABLE_NER=True
+      - DISABLE_AUTH=true # For local development only
+    ports:
+      - "9050:9000"
+    depends_on:
+      - redis
+      - ollama
+    command: ["agent-memory", "mcp", "--mode", "sse"]
+    networks:
+      - server-network
+
+  task-worker:
+    image: redislabs/agent-memory-server:latest
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - OLLAMA_API_BASE=http://ollama:11434
+      - GENERATION_MODEL=ollama/${OLLAMA_GENERATION_MODEL:-llama3.1}
+      - EMBEDDING_MODEL=ollama/${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      - REDISVL_VECTOR_DIMENSIONS=${OLLAMA_VECTOR_DIMENSIONS:-768}
+      - LONG_TERM_MEMORY=True
+      - ENABLE_TOPIC_EXTRACTION=True
+      - ENABLE_NER=True
+      - DISABLE_AUTH=true # For local development only
+    depends_on:
+      - redis
+      - ollama
+    command: ["agent-memory", "task-worker"]
+    volumes:
+      - ./agent_memory_server:/app/agent_memory_server
+    restart: unless-stopped
+    networks:
+      - server-network
+
+  redis:
+    image: redis/redis-stack-server:latest
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./data/redis:/data
+    environment:
+      - REDIS_ARGS=--appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - server-network
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./data/ollama_data:/root/.ollama
+    networks:
+      - server-network
+
+  redis-insight:
+    image: redis/redisinsight:latest
+    ports:
+      - "16381:5540"
+    volumes:
+      - ./data/redisinsight:/db
+    depends_on:
+      - redis
+    networks:
+      - server-network
